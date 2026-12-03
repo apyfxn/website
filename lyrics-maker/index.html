@@ -2908,7 +2908,7 @@ async function afCopy(name,url){const pr=fetch(url).then(r=>r.blob());try{const 
 (async()=>{if($('afBtn'))$('afBtn').onclick=async()=>{try{const h=await showDirectoryPicker({id:'qlauto',mode:'readwrite',startIn:'desktop'});AF.h=h;await afSet(h);afLabel()}catch(e){if(!e||e.name!=='AbortError')console.warn(e)}};if(window.showDirectoryPicker){const h=await afGet();if(h){AF.h=h}}afLabel()})();
 // export
 async function exportVideo(){
- const btn=$('exp'),msg=$('msg'),pb=$('pb'),xb=$('expX');let _ve=null,_ae=null;S.cancelExp=false;xb.hidden=false;xb.disabled=false;btn.disabled=true;S.exporting=true;msg.classList.remove('show');msg.classList.add('rendering');
+ const btn=$('exp'),msg=$('msg'),pb=$('pb'),xb=$('expX');let _ve=null,_ae=null,_bg0=null;S.cancelExp=false;xb.hidden=false;xb.disabled=false;btn.disabled=true;S.exporting=true;msg.classList.remove('show');msg.classList.add('rendering');
  try{
   if(!window.VideoEncoder||!window.Mp4Muxer)throw new Error('This browser can’t encode video. Use a recent Chrome, Edge, or Safari on a computer.');
   if(S.playing)$('play').click();
@@ -2918,14 +2918,14 @@ async function exportVideo(){
   const L=S.asp=='16:9',dims={1080:[1920,1080],1440:[2560,1440],2160:[3840,2160]}[S.res],W=L?dims[0]:dims[1],H=L?dims[1]:dims[0],fps=S.fps;
   // High-quality H.264 target: roughly 224 Mbps for 4K60, scaled by pixels and frame rate.
   // Prefer the highest supported AVC level; quality mode avoids speed-first hardware defaults where available.
-  let vc=null;const targetBitrate=Math.min(480e6,Math.max(36e6,Math.round(W*H*fps*.45))),bitrateOptions=[targetBitrate,300e6,240e6,180e6,120e6].filter((v,i,a)=>v<=targetBitrate&&a.indexOf(v)===i);
-  for(const bitrate of bitrateOptions){for(const c of['avc1.64003E','avc1.64003D','avc1.64003C','avc1.640034','avc1.640033','avc1.64002A']){for(const hw of['prefer-software','no-preference']){const cfg={codec:c,width:W,height:H,bitrate,framerate:fps,bitrateMode:'variable',latencyMode:'quality',hardwareAcceleration:hw};try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported){vc=r.config;break}}catch(e){console.warn(e)}}if(vc)break}if(vc)break}
+  let vc=null;const _T=Math.max(1,window.CUT.segs().reduce((t,g)=>t+g[1]-g[0],0)),pxr=W*H*fps,fac=pxr<=1920*1080*60*1.01?.85:(pxr<=2560*1440*60*1.01?.7:.55),capBr=Math.floor(3.5e9*8/_T),targetBitrate=Math.min(300e6,capBr,Math.max(40e6,Math.round(pxr*fac))),useCbr=targetBitrate*_T/8<=2e9,modes=useCbr?['constant','variable']:['variable'],bitrateOptions=[targetBitrate,300e6,240e6,180e6,120e6,80e6].filter((v,i,a)=>v<=targetBitrate&&a.indexOf(v)===i);
+  for(const bitrate of bitrateOptions){for(const c of['avc1.64003E','avc1.64003D','avc1.64003C','avc1.640034','avc1.640033','avc1.64002A']){for(const hw of['prefer-software','no-preference']){for(const bm of modes){const cfg={codec:c,width:W,height:H,bitrate,framerate:fps,bitrateMode:bm,latencyMode:'quality',hardwareAcceleration:hw};try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported){vc=r.config;break}}catch(e){console.warn(e)}}if(vc)break}if(vc)break}if(vc)break}
   if(!vc)throw new Error('Your device or browser can’t encode 4K at '+fps+' fps. Try 60 fps or a browser with 4K encoding support.');
   const usedBitrate=vc.bitrate||targetBitrate;
-  const sr=S.buf.sampleRate,ac={codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:2,bitrate:192000};let hasA=false;
+  const sr=S.buf.sampleRate,ac={codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:2,bitrate:320000};let hasA=false;
   try{hasA=(await AudioEncoder.isConfigSupported(ac)).supported}catch(e){console.warn(e)}
   const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H},...(hasA?{audio:{codec:'aac',numberOfChannels:2,sampleRate:sr}}:{}),fastStart:'in-memory'});
-  const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>{throw e}});ve.configure(vc);_ve=ve;
+  let encErr=null;const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>{encErr=e}});ve.configure(vc);_ve=ve;
   if(hasA){msg.textContent='Encoding audio…';const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>{throw e}});ae.configure(ac);_ae=ae;
    const ch0=S.buf.getChannelData(0),ch1=S.buf.numberOfChannels>1?S.buf.getChannelData(1):ch0,step=sr;let outOff=0;
    for(const [gs,ge] of window.CUT.segs()){const i0=Math.floor(gs*sr),i1=Math.min(S.buf.length,Math.floor(ge*sr));
@@ -2934,20 +2934,24 @@ async function exportVideo(){
     outOff+=(i1-i0)/sr}
    await ae.flush()}if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');
   await document.fonts.load('40px "'+S.font+'"');
-  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';for(const k in cache)delete cache[k];
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d',{alpha:false,colorSpace:'srgb'});cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';for(const k in cache)delete cache[k];
+  try{if(S.bg){const bw=S.bg.naturalWidth||S.bg.width,bh=S.bg.naturalHeight||S.bg.height,r=Math.max(W/bw,H/bh)*S.bgZ,tw=Math.round(bw*r),th=Math.round(bh*r);
+   if(r>1.02&&tw<=16384&&th<=16384&&tw*th<=120e6){let cur=S.bg,cw=bw,ch=bh;
+    while(cw<tw||ch<th){const nw=Math.min(tw,Math.round(cw*1.5)),nh=Math.min(th,Math.round(ch*1.5)),c2=document.createElement('canvas');c2.width=nw;c2.height=nh;const x2=c2.getContext('2d',{alpha:false});x2.imageSmoothingEnabled=true;x2.imageSmoothingQuality='high';x2.drawImage(cur,0,0,nw,nh);cur=c2;cw=nw;ch=nh}
+    _bg0=S.bg;S.bg=cur}}}catch(e){console.warn(e);if(_bg0){S.bg=_bg0;_bg0=null}}
   if(S.logoVid)S.logo.pause();
   const CT=window.CUT,SG=CT.segs(),TOT=SG.reduce((t,g)=>t+g[1]-g[0],0);if(!SG.length)throw new Error('Nothing left to export. Check your In/Out and Remove ranges.');
   const N=Math.ceil(TOT*fps),t0=performance.now();
-  for(let i=0;i<N;i++){if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');const t=CT.src(i/fps);
+  for(let i=0;i<N;i++){if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');if(encErr)throw encErr;const t=CT.src(i/fps);
    if(S.logoVid){S.logo.currentTime=S.logo.duration?t%S.logo.duration:0;await new Promise(r=>{S.logo.onseeked=r})}
-   frame(cx,W,H,t);const vf=new VideoFrame(cv,{timestamp:Math.round(i/fps*1e6),duration:Math.round(1e6/fps)});ve.encode(vf,{keyFrame:i%(fps*2)==0});vf.close();
+   frame(cx,W,H,t);const vf=new VideoFrame(cv,{timestamp:Math.round(i/fps*1e6),duration:Math.round(1e6/fps)});ve.encode(vf,{keyFrame:i%fps==0});vf.close();
    while(ve.encodeQueueSize>6){if(S.cancelExp)break;await new Promise(r=>setTimeout(r,2))}
    if(i%8==0){pb.style.width=(100*i/N)+'%';const el=(performance.now()-t0)/1000;msg.textContent='Rendering · '+(i+1)+' / '+N+'\nAbout '+fmt(el/(i+1)*(N-i))+' remaining';await new Promise(r=>setTimeout(r,0))}}
-  await ve.flush();if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');mux.finalize();pb.style.width='100%';
+  await ve.flush();if(encErr)throw encErr;if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');mux.finalize();pb.style.width='100%';
   await saveBlob(fh,new Blob([mux.target.buffer],{type:'video/mp4'}),vName);
-  msg.textContent='Saved \u201c'+vName+'\u201d'+(afDir?' and the .lrc in \u201c'+afDir.name+'\u201d. ':'. ')+''+W+'×'+H+' at '+fps+' fps · H.264 target '+Math.round(usedBitrate/1e6)+' Mbps'+(hasA?'':' · no audio encoder was available, so the file has no sound.');
+  msg.textContent='Saved \u201c'+vName+'\u201d'+(afDir?' and the .lrc in \u201c'+afDir.name+'\u201d. ':'. ')+''+W+'×'+H+' at '+fps+' fps · H.264 target '+Math.round(usedBitrate/1e6)+' Mbps '+(vc.bitrateMode==='constant'?'constant':'variable')+' · '+(vc.codec||'avc1')+' · '+(vc.hardwareAcceleration==='prefer-software'?'software encoder':'hardware/auto encoder')+(hasA?'':' · no audio encoder was available, so the file has no sound.');
  }catch(e){try{if(_ve&&_ve.state!=='closed')_ve.close()}catch(x){console.warn(x)}try{if(_ae&&_ae.state!=='closed')_ae.close()}catch(x){console.warn(x)}msg.textContent=e&&e.name=='AbortError'?'Export cancelled.':'Export stopped: '+(e.message||e);pb.style.width='0'}
- msg.classList.remove('rendering');msg.classList.add('show');xb.hidden=true;btn.disabled=false;S.exporting=false;draw();
+ if(_bg0){S.bg=_bg0;_bg0=null}msg.classList.remove('rendering');msg.classList.add('show');xb.hidden=true;btn.disabled=false;S.exporting=false;draw();
 }
 $('exp').onclick=exportVideo;$('expX').onclick=()=>{S.cancelExp=true;$('expX').disabled=true;$('msg').textContent='Cancelling…'};
 
