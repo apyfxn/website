@@ -2922,17 +2922,21 @@ async function exportVideo(){
   for(const bitrate of bitrateOptions){for(const c of['avc1.64003E','avc1.64003D','avc1.64003C','avc1.640034','avc1.640033','avc1.64002A']){for(const hw of['prefer-software','no-preference']){for(const bm of modes){const cfg={codec:c,width:W,height:H,bitrate,framerate:fps,bitrateMode:bm,latencyMode:'quality',hardwareAcceleration:hw};try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported){vc=r.config;break}}catch(e){console.warn(e)}}if(vc)break}if(vc)break}if(vc)break}
   if(!vc)throw new Error('Your device or browser can’t encode 4K at '+fps+' fps. Try 60 fps or a browser with 4K encoding support.');
   const usedBitrate=vc.bitrate||targetBitrate;
-  const sr=S.buf.sampleRate,ac={codec:'mp4a.40.2',sampleRate:sr,numberOfChannels:2,bitrate:320000};let hasA=false;
-  try{hasA=(await AudioEncoder.isConfigSupported(ac)).supported}catch(e){console.warn(e)}
-  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H},...(hasA?{audio:{codec:'aac',numberOfChannels:2,sampleRate:sr}}:{}),fastStart:'in-memory'});
+  let sr=S.buf.sampleRate,ac=null,acodec='aac',hasA=false,aSrc=S.buf;
+  if(window.AudioEncoder&&window.AudioData){const rates=[S.buf.sampleRate,48000,44100].filter((v,i,a)=>a.indexOf(v)===i),tries=[];
+   for(const r of rates)for(const br of[320000,256000,192000,128000])tries.push({k:'aac',c:{codec:'mp4a.40.2',sampleRate:r,numberOfChannels:2,bitrate:br}});
+   for(const br of[192000,128000])tries.push({k:'opus',c:{codec:'opus',sampleRate:48000,numberOfChannels:2,bitrate:br}});
+   for(const t of tries){try{const r=await AudioEncoder.isConfigSupported(t.c);if(r.supported){ac=t.c;acodec=t.k;sr=t.c.sampleRate;hasA=true;break}}catch(e){console.warn(e)}}}
+  if(hasA&&sr!==S.buf.sampleRate){msg.textContent='Resampling audio…';try{const oc=new OfflineAudioContext(2,Math.max(1,Math.ceil(S.buf.duration*sr)),sr),sn=oc.createBufferSource();sn.buffer=S.buf;sn.connect(oc.destination);sn.start();aSrc=await oc.startRendering()}catch(e){console.warn(e);hasA=false}}
+  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H},...(hasA?{audio:{codec:acodec,numberOfChannels:2,sampleRate:sr}}:{}),fastStart:'in-memory'});
   let encErr=null;const ve=new VideoEncoder({output:(c,m)=>mux.addVideoChunk(c,m),error:e=>{encErr=e}});ve.configure(vc);_ve=ve;
-  if(hasA){msg.textContent='Encoding audio…';const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>{throw e}});ae.configure(ac);_ae=ae;
-   const ch0=S.buf.getChannelData(0),ch1=S.buf.numberOfChannels>1?S.buf.getChannelData(1):ch0,step=sr;let outOff=0;
-   for(const [gs,ge] of window.CUT.segs()){const i0=Math.floor(gs*sr),i1=Math.min(S.buf.length,Math.floor(ge*sr));
+  if(hasA){msg.textContent='Encoding audio…';let aErr=null;const ae=new AudioEncoder({output:(c,m)=>mux.addAudioChunk(c,m),error:e=>{aErr=e}});ae.configure(ac);_ae=ae;
+   const ch0=aSrc.getChannelData(0),ch1=aSrc.numberOfChannels>1?aSrc.getChannelData(1):ch0,step=sr;let outOff=0;
+   for(const [gs,ge] of window.CUT.segs()){const i0=Math.floor(gs*sr),i1=Math.min(aSrc.length,Math.floor(ge*sr));if(aErr)throw aErr;
     for(let o=i0;o<i1;o+=step){if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');const k=Math.min(step,i1-o),d=new Float32Array(k*2);d.set(ch0.subarray(o,o+k),0);d.set(ch1.subarray(o,o+k),k);
      const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:k,numberOfChannels:2,timestamp:Math.round((outOff+(o-i0)/sr)*1e6),data:d});ae.encode(ad);ad.close();if(ae.encodeQueueSize>20)await new Promise(r=>setTimeout(r,0))}
     outOff+=(i1-i0)/sr}
-   await ae.flush()}if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');
+   await ae.flush();if(aErr)throw aErr}if(S.cancelExp)throw new DOMException('Export cancelled','AbortError');
   await document.fonts.load('40px "'+S.font+'"');
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d',{alpha:false,colorSpace:'srgb'});cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality='high';for(const k in cache)delete cache[k];
   try{if(S.bg){const bw=S.bg.naturalWidth||S.bg.width,bh=S.bg.naturalHeight||S.bg.height,r=Math.max(W/bw,H/bh)*S.bgZ,tw=Math.round(bw*r),th=Math.round(bh*r);
